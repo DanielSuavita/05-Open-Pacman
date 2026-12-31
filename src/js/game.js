@@ -110,6 +110,57 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+// Esquina a la que huye Clyde cuando Pac-Man esta a <= 3 celdas.
+const CLYDE_CORNER = { x: 1, y: 29 };
+
+// Elige, entre las direcciones validas, la que minimiza la distancia Manhattan
+// de la siguiente celda del fantasma al objetivo (tx, ty).
+function moveToward( g, choices, tx, ty ) {
+  let best = choices[ 0 ];
+  let bestDist = Infinity;
+  for ( const dir of choices ) {
+    const d = DIRS[ dir ];
+    const nx = g.x + d.x;
+    const ny = g.y + d.y;
+    const dist = Math.abs( nx - tx ) + Math.abs( ny - ty );
+    if ( dist < bestDist ) {
+      bestDist = dist;
+      best = dir;
+    }
+  }
+  g.dir = best;
+}
+
+// Pinky: 4 celdas delante de Pac-Man en su direccion actual. Si la meta es
+// muro, retrocede hacia Pac-Man hasta encontrar la celda transitable mas
+// cercana a la meta.
+function pinkyTarget( game ) {
+  const grid = game.grid;
+  const p = game.pacman;
+  const d = DIRS[ p.dir ] || { x: 0, y: 0 };
+  const px = Math.round( p.x );
+  const py = Math.round( p.y );
+  for ( let k = 4; k >= 1; k-- ) {
+    const tx = px + d.x * k;
+    const ty = py + d.y * k;
+    if ( !isWall( grid, tx, ty, 'ghost' ) ) return { x: tx, y: ty };
+  }
+  return { x: px, y: py };
+}
+
+// Inky: posicion de Pac-Man desplazada aleatoriamente para no apuntar siempre
+// directo a el. El desplazamiento se recalcula en cada decision.
+function inkyTarget( game ) {
+  const p = game.pacman;
+  const px = Math.round( p.x );
+  const py = Math.round( p.y );
+  const RANGE = 8;
+  let ox = Math.floor( Math.random() * ( RANGE * 2 + 1 ) ) - RANGE;
+  let oy = Math.floor( Math.random() * ( RANGE * 2 + 1 ) ) - RANGE;
+  if ( ox === 0 && oy === 0 ) ox = RANGE;
+  return { x: px + ox, y: py + oy };
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
@@ -120,24 +171,23 @@ function decideGhost( game, g ) {
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
-  if ( g.kind === 'hunter' ) {
+  if ( g.kind === 'random' ) {
+    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+  } else if ( g.kind === 'pinky' ) {
+    const t = pinkyTarget( game );
+    moveToward( g, choices, t.x, t.y );
+  } else if ( g.kind === 'inky' ) {
+    const t = inkyTarget( game );
+    moveToward( g, choices, t.x, t.y );
+  } else if ( g.kind === 'clyde' ) {
     const px = Math.round( p.x );
     const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
-      const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
-      }
-    }
-    g.dir = best;
+    const dist = Math.abs( Math.round( g.x ) - px ) + Math.abs( Math.round( g.y ) - py );
+    const t = dist > 3 ? { x: px, y: py } : CLYDE_CORNER;
+    moveToward( g, choices, t.x, t.y );
   } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+    // 'blinky', 'hunter' y cualquier otro kind: perseguir a Pac-Man.
+    moveToward( g, choices, Math.round( p.x ), Math.round( p.y ) );
   }
 }
 
